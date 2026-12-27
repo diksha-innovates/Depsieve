@@ -1,0 +1,10 @@
+{
+  "advisories": [
+    {"id": "EXAMPLE-0001", "package": "requests", "ecosystem": "PyPI",
+     "severity": "MODERATE", "summary": "Example advisory for testing",
+     "affected": [{"introduced": "0", "fixed": "2.31.0"}]},
+    {"id": "EXAMPLE-0002", "package": "zlib", "ecosystem": "vcpkg",
+     "severity": "HIGH", "summary": "Example advisory for testing",
+     "affected": [{"introduced": "1.2.0", "last_affected": "1.2.13"}]}
+  ]
+}
