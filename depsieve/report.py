@@ -3,6 +3,15 @@
 import json
 
 _ORDER = {"CRITICAL": 0, "HIGH": 1, "MODERATE": 2, "MEDIUM": 2, "LOW": 3}
+SEVERITIES = ("LOW", "MODERATE", "MEDIUM", "HIGH", "CRITICAL")
+
+
+def at_least(findings, minimum):
+    """Keep findings with severity >= minimum. UNKNOWN/other values are kept."""
+    if not minimum:
+        return list(findings)
+    limit = _ORDER[minimum.upper()]
+    return [f for f in findings if _ORDER.get(f.advisory.severity, -1) <= limit]
 
 
 def _sorted(findings):

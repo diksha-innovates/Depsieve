@@ -7,6 +7,7 @@ from typing import Optional
 
 PYPI = "PyPI"
 VCPKG = "vcpkg"
+CMAKE = "CMake"
 
 
 @dataclass
@@ -92,10 +93,88 @@ def parse_vcpkg(text, source="vcpkg.json"):
     return deps
 
 
+_FC_CALL = re.compile(r"\bFetchContent_Declare\s*\(", re.IGNORECASE)
+_SHA = re.compile(r"^[0-9a-fA-F]{7,40}$")
+_URL_VER = re.compile(r"[-_/]v?(\d+(?:\.\d+)+)(?=[-_/]|\.[A-Za-z]|$)")
+_TAG_VER = re.compile(r"^[A-Za-z_-]*?[-_]?v?(\d+(?:[._]\d+)*[A-Za-z0-9.]*)$")
+
+
+def _cmake_args(text, start):
+    """Return (args, end) for the call whose '(' is just before start."""
+    depth, i, buf, args, quote = 1, start, "", [], False
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\" and i + 1 < len(text):
+                buf += text[i + 1]
+                i += 2
+                continue
+            if c == '"':
+                quote = False
+                args.append(buf)
+                buf = ""
+            else:
+                buf += c
+        elif c == '"':
+            quote = True
+        elif c == "#":
+            while i < len(text) and text[i] != "\n":
+                i += 1
+            continue
+        elif c in "() \t\r\n":
+            if buf:
+                args.append(buf)
+                buf = ""
+            if c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+                if depth == 0:
+                    return args, i
+        else:
+            buf += c
+        i += 1
+    raise ValueError("unterminated FetchContent_Declare")
+
+
+def _version_from_tag(tag):
+    if _SHA.match(tag) and not tag.isdigit():
+        return None  # commit hash, not a version
+    m = _TAG_VER.match(tag)
+    return m.group(1).replace("_", ".") if m else None
+
+
+def parse_cmake(text, source="CMakeLists.txt"):
+    deps = []
+    for m in _FC_CALL.finditer(text):
+        line = text.count("\n", 0, m.start()) + 1
+        try:
+            args, _ = _cmake_args(text, m.end())
+        except ValueError:
+            raise ValueError("%s:%d: unterminated FetchContent_Declare" % (source, line))
+        if not args:
+            continue
+        name, version = args[0], None
+        opts = {}
+        for key, val in zip(args[1:], args[2:]):
+            if key.isupper() and key not in opts:
+                opts[key] = val
+        if "GIT_TAG" in opts:
+            version = _version_from_tag(opts["GIT_TAG"])
+        elif "URL" in opts:
+            found = _URL_VER.findall(opts["URL"].split("://", 1)[-1])
+            version = found[-1] if found else None  # last one is usually the file
+        deps.append(Dependency(name, version, CMAKE, source, line,
+                               "==" if version else ""))
+    return deps
+
+
 def parse_file(path):
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
     lower = path.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if lower == "cmakelists.txt" or lower.endswith(".cmake"):
+        return parse_cmake(text, path)
     if lower.endswith(".json"):
         return parse_vcpkg(text, path)
     if lower.endswith(".txt") or lower.endswith(".in"):
